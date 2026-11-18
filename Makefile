@@ -1,5 +1,3 @@
-ROOT_DIR=$(shell pwd)
-
 BUILD_MODE ?= dev
 LIBRARY_TYPE ?= static
 PROCESSORS ?= 0
@@ -154,10 +152,4 @@ ifneq ($(COVERAGE),)
 		-P $(GNATFORMAT_DRIVER_PROJECT) \
 		$(COMMON_INSTRUMENT_FLAGS) \
 		--projects=gnatformat_driver ;
-endif
-
-.PHONY: coverage-run
-coverage-run: bin
-ifneq ($(COVERAGE),)
-	python testsuite/testsuite.py --gnatcov obj/ obj/$(LIBRARY_TYPE).$(BUILD_MODE) --gnatcov-source-root $(ROOT_DIR)
 endif
