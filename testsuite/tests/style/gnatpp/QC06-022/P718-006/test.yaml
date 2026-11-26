@@ -8,6 +8,4 @@ args: [
        "--end-of-line=lf",
        "--pipe"
       ]
-control:
-- [XFAIL, "True", "erroneous indentation continuation: see issue eng/ide/gnatformat#112"]
 

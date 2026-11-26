@@ -5,9 +5,7 @@ package body P is
     return
      Lkajdsflkjsdfljasdffdd.Irjeogjeoigjerjgoiejgireggssi'
       (Aoirjisjoas => Aoirjisjoas,
-       Dsfdsfs     =>
-        (Ueirost => Osijdfojarijforjaoggjg.Jsggg,
-         Asdfx   => Asdf.Oasfdff),
+       Dsfdsfs     => (Ueirost => Osijdfojarijforjaoggjg.Jsggg, Asdfx => Asdf.Oasfdff),
        Oijrfsrr    => Uiop.Oijrfsrr,
        Sdfosf      => Uiop.Sdfosf,
        Sdfiaosdf   => Uiop.Sdfiaosdf,
