@@ -27,7 +27,6 @@ from e3.testsuite.driver.diff import (
     ReplacePath,
 )
 from e3.testsuite.result import FailureReason, Log, binary_repr, truncated
-from gnatcov import GNATcov
 
 
 class ReplaceBuildVersionAndDate(RefiningChain[str]):
@@ -86,10 +85,13 @@ class GNATformatDriver(DiffTestDriver):
         )
 
     def shell(self, *args, **kwargs) -> ProcessResult:
-        if self.env.gnatcov:
-            return self.env.gnatcov.decorate_run(super().shell, self, *args, **kwargs)
-        else:
-            return super().shell(*args, **kwargs)
+        if self.env.options.gnatcov_traces_dir:
+            env = kwargs.setdefault("env", {})
+            env["GNATCOV_TRACE_FILE"] = os.path.join(
+                self.env.options.gnatcov_traces_dir, self.test_name + ".srctrace"
+            )
+            kwargs.setdefault("ignore_environ", False)
+        return super().shell(*args, **kwargs)
 
     def validate_status_code(self, result):
         expected_status_code = self.test_env.get("status_code", 0)
@@ -145,8 +147,36 @@ class GNATformatLibraryDriver(GNATformatDriver):
     """
 
     def run(self):
-        if self.env.gnatcov:
-            self.env.gnatcov.build_library_test(self)
+        if self.env.options.gnatcov_traces_dir:
+            # Selecting GNATformat makes the test main dump the library's buffers.
+            self.shell(
+                [
+                    "gnatcov",
+                    "instrument",
+                    "-P",
+                    "test.gpr",
+                    "--level=stmt+decision",
+                    "--dump-trigger=atexit",
+                    "--dump-channel=bin-file",
+                    "--no-subprojects",
+                    "--projects=gnatformat",
+                    "--externally-built-projects",
+                ],
+                analyze_output=False,
+            )
+            self.shell(
+                [
+                    "gprbuild",
+                    "-q",
+                    "-p",
+                    "-P",
+                    "test.gpr",
+                    "--implicit-with=gnatcov_rts",
+                    "--src-subdirs=gnatcov-instr",
+                    "-gnatyN",
+                ],
+                analyze_output=False,
+            )
         else:
             self.shell(["gprbuild", "-q", "-p", "-P", "test.gpr"])
         executable = self.working_dir("test" + self.env.build.os.exeext)
@@ -409,38 +439,17 @@ class GNATformatTestsuite(Testsuite):
             help="Rewrite test baselines according to current output.",
         )
         parser.add_argument(
-            "--gnatcov",
-            nargs="+",
-            help="If provided, compute the source code coverage of testcases"
-            " on GNATformat. This requires GNATcoverage working with"
-            " instrumentation. The argument passed must be a list of"
-            " directories that contains all SID files.",
-        )
-        parser.add_argument(
-            "--gnatcov-source-root",
-            help="If provided, this will be used as the --source-root gnatcov"
-            " CLI argument for producing a Cobertura report with"
-            " relative source paths.",
-        )
-        parser.add_argument(
-            "--gnatcov-source-search",
-            help="If provided, gnatcov will look for sources in this"
-            " directory (recursively) when annotating the coverage"
-            " reports. This is needed when the sources are not available"
-            " at the location recorded in the SID files, e.g. when"
-            " GNATformat was instrumented on another machine.",
+            "--gnatcov-traces-dir",
+            metavar="TRACES_DIR",
+            type=os.path.abspath,
+            help="Directory for traces written by instrumented test programs.",
         )
 
     def set_up(self):
         args = self.main.args
         self.env.rewrite_baselines = args.rewrite
-        self.env.gnatcov = GNATcov(self) if self.env.options.gnatcov else None
-
-    def tear_down(self) -> None:
-        if self.env.gnatcov:
-            self.env.gnatcov.report()
-
-        return super().tear_down()
+        if args.gnatcov_traces_dir:
+            os.makedirs(args.gnatcov_traces_dir, exist_ok=True)
 
 
 if __name__ == "__main__":

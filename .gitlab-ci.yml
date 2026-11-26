@@ -91,15 +91,15 @@ test-cov:linux:
     # Source the env prepared by generic_anod_ci
     - . /tmp/ci_env.sh
     - GNATFORMAT_BUILD_SPACE=$(anod info test gnatformat $ACI_TRACK_QUALIFIER -Q coverage --show working_dir)
-    - RESULTS_DIR=$GNATFORMAT_BUILD_SPACE/results/new
+    - COVERAGE_DIR=$GNATFORMAT_BUILD_SPACE/test/coverage
     # Save coverage results
     - mkdir -v $CI_PROJECT_DIR/coverage
-    - cp -rv $RESULTS_DIR/coverage-cobertura $CI_PROJECT_DIR/coverage/
-    - cp -rv $RESULTS_DIR/coverage-xml $CI_PROJECT_DIR/coverage/
+    - cp -v $COVERAGE_DIR/cobertura.* $CI_PROJECT_DIR/coverage/
+    - cp -rv $COVERAGE_DIR/xml $CI_PROJECT_DIR/coverage/
     # Display coverage stats; the coverage regex below picks up the statement
     # coverage. Decision coverage remains visible in this output and in the
     # published reports.
-    - echo_coverage_stats --coverage-file $RESULTS_DIR/coverage-xml/index.xml
+    - echo_coverage_stats --coverage-file $COVERAGE_DIR/xml/index.xml
     # Export to gitlab pages
     - |
       if [[ $CI_PIPELINE_SOURCE = "merge_request_event" ]]; then
@@ -108,7 +108,7 @@ test-cov:linux:
         target_subdir=$CI_COMMIT_BRANCH
       fi
     - target_subdir=$target_subdir/ada-coverage
-    - publish-pages $RESULTS_DIR/coverage-dhtml/ --target-subdir $target_subdir --expires 30
+    - publish-pages $COVERAGE_DIR/html/ --target-subdir $target_subdir --expires 30
   coverage: '/^Stmt Coverage:\s+(\d+\.\d+\%) \(\d+ \/ \d+\)$/'
   artifacts:
     when: always # Upload on errors too
@@ -116,7 +116,7 @@ test-cov:linux:
       junit: xunit-*.xml
       coverage_report:
         coverage_format: cobertura
-        path: coverage/coverage-cobertura/cobertura.xml
+        path: coverage/cobertura.xml
     paths:
       - coverage/
       - anod-logs/
