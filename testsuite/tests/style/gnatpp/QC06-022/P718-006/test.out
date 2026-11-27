@@ -1,16 +1,6 @@
 procedure Gnatpp_Playground is
 
-   type Enumerated_Type is
-      (Enum_01,
-       Enum_02,
-       Enum_03,
-       Enum_04,
-       Enum_05,
-       Enum_06,
-       Enum_07,
-       Enum_08,
-       Enum_09,
-       Enum_10);
+   type Enumerated_Type is (Enum_01, Enum_02, Enum_03, Enum_04, Enum_05, Enum_06, Enum_07, Enum_08, Enum_09, Enum_10);
    for Enumerated_Type use
       (Enum_01 => 5,
        Enum_02 => 10,
