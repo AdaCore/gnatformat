@@ -1147,10 +1147,9 @@ package body Gnatformat.Formatting is
       function Get_Overlapping_Node
         (Start_Node : Ada_Node; End_Node : Ada_Node) return Ada_Node
       is
-         pragma
-           Assert
-             (Start_Node /= End_Node
-              and then Are_Overlapping_Nodes (Start_Node, End_Node));
+         pragma Assert
+           (Start_Node /= End_Node
+            and then Are_Overlapping_Nodes (Start_Node, End_Node));
       begin
          if Start_Node.Sloc_Range.Start_Line > End_Node.Sloc_Range.Start_Line
            and then
@@ -1176,8 +1175,8 @@ package body Gnatformat.Formatting is
       function Get_Common_Enclosing_Parent_Node
         (Start_Node : Ada_Node; End_Node : Ada_Node) return Ada_Node
       is
-         pragma
-           Assert (Start_Node /= No_Ada_Node and then End_Node /= No_Ada_Node);
+         pragma Assert
+           (Start_Node /= No_Ada_Node and then End_Node /= No_Ada_Node);
       begin
          if Start_Node = End_Node then
             return Start_Node;
