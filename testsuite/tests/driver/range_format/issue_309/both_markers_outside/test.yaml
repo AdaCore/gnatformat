@@ -1,0 +1,3 @@
+description: Preserve the indentation and spacing of a selected return statement when both markers are outside the edit.
+driver: gnatformat
+args: ["demo.adb", "--range-format", "-SL 4", "-SC 7", "-EL 5", "-EC 21", "--pipe"]

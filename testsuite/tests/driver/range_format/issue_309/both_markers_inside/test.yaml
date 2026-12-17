@@ -1,0 +1,3 @@
+description: Keep the case expression unchanged and reindent the statements after the on marker.
+driver: gnatformat
+args: ["demo.adb", "--range-format", "-SL 5", "-SC 4", "-EL 18", "-EC 14", "--pipe"]

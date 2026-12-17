@@ -1,0 +1,8 @@
+demo.adb(<IfStmt demo.adb:5:4-9:11>) - 5:1-9:11
+^
+   if  Value=0 then
+        Value:= 1;
+      --!format on
+      Value := 2;
+   end if;$
+

@@ -1,0 +1,3 @@
+description: Keep the start of the selected if statement unchanged and resume formatting after the on marker.
+driver: gnatformat
+args: ["demo.adb", "--range-format", "-SL 5", "-SC 4", "-EL 9", "-EC 10", "--pipe"]
