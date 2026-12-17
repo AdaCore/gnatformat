@@ -56,6 +56,8 @@ package Gnatformat.Formatting is
    --  Configuration. The section is computed based on the bottommost node that
    --  includes Selection_Range. If that node is the compilation unit, the
    --  edit replaces the entire file, including leading and trailing comments.
+   --  Off/on sections are preserved even if the opening marker is outside
+   --  the edit.
    --  If Unit has parsing errors, returns its diagnostics with No_Text_Edit
    --  and No_Ada_Node, without attempting to format it.
 

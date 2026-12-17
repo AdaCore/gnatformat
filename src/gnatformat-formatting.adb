@@ -3,6 +3,7 @@
 --  SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 --
 
+with Ada.Characters.Conversions;
 with Ada.Characters.Latin_1;
 with Ada.Containers;
 with Ada.Containers.Vectors;
@@ -43,7 +44,8 @@ package body Gnatformat.Formatting is
    package Section_Boundaries is new
      Ada.Containers.Vectors (Positive, Section_Boundary);
 
-   --  Recognize whole-line formatting markers and update the open section.
+   --  Read the same whole-line directives from Libadalang's decoded source
+   --  and from the UTF-8 text returned by the formatter.
    generic
       type Code_Unit is (<>);
       type Line_Text is array (Positive range <>) of Code_Unit;
@@ -160,15 +162,23 @@ package body Gnatformat.Formatting is
 
    procedure Read_UTF8_Marker is new
      Read_Marker_Line (Character, String, As_String);
+   procedure Read_Source_Marker is new
+     Read_Marker_Line
+       (Wide_Wide_Character,
+        Wide_Wide_String,
+        Ada.Characters.Conversions.To_Wide_Wide_String);
 
    function Find_Boundaries
-     (Source : String; Unpaired_Count : out Natural)
-      return Section_Boundaries.Vector;
-   --  Positions are byte indices in Source.
+     (Source         : String;
+      Initially_Open : Marker_Family;
+      Unpaired_Count : out Natural) return Section_Boundaries.Vector;
+   --  Positions are byte indices in Source. An initial Off boundary at the
+   --  start of a fragment represents a section opened before that fragment.
 
    function Restore_Off_On_Sections
      (Original_Source  : Ada.Strings.Unbounded.Unbounded_String;
       Formatted_Source : Ada.Strings.Unbounded.Unbounded_String;
+      Initially_Open   : Marker_Family;
       Unpaired_Count   : out Natural)
       return Ada.Strings.Unbounded.Unbounded_String;
 
@@ -220,17 +230,23 @@ package body Gnatformat.Formatting is
    ---------------------
 
    function Find_Boundaries
-     (Source : String; Unpaired_Count : out Natural)
-      return Section_Boundaries.Vector
+     (Source         : String;
+      Initially_Open : Marker_Family;
+      Unpaired_Count : out Natural) return Section_Boundaries.Vector
    is
       Result         : Section_Boundaries.Vector;
-      Open_Section   : Marker_Family := None;
+      Open_Section   : Marker_Family := Initially_Open;
       Line_Start     : Positive := Source'First;
       Line_End       : Natural;
       Boundary_Index : Natural;
       Previous       : Marker_Family;
    begin
       Unpaired_Count := 0;
+
+      if Initially_Open /= None then
+         --  The opening directive is before this fragment.
+         Result.Append (Section_Boundary'(Initially_Open, Off, Source'First));
+      end if;
 
       while Line_Start <= Source'Last loop
          Line_End := Line_Start;
@@ -270,12 +286,14 @@ package body Gnatformat.Formatting is
    function Restore_Off_On_Sections
      (Original_Source  : Ada.Strings.Unbounded.Unbounded_String;
       Formatted_Source : Ada.Strings.Unbounded.Unbounded_String;
+      Initially_Open   : Marker_Family;
       Unpaired_Count   : out Natural)
       return Ada.Strings.Unbounded.Unbounded_String
    is
       use Ada.Strings.Unbounded;
       Original : constant Section_Boundaries.Vector :=
-        Find_Boundaries (To_String (Original_Source), Unpaired_Count);
+        Find_Boundaries
+          (To_String (Original_Source), Initially_Open, Unpaired_Count);
    begin
       if Original.Is_Empty then
          return Formatted_Source;
@@ -284,7 +302,8 @@ package body Gnatformat.Formatting is
       declare
          Ignored   : Natural;
          Formatted : constant Section_Boundaries.Vector :=
-           Find_Boundaries (To_String (Formatted_Source), Ignored);
+           Find_Boundaries
+             (To_String (Formatted_Source), Initially_Open, Ignored);
          Result    : Unbounded_String;
          Copy_From : Positive := 1;
       begin
@@ -355,7 +374,7 @@ package body Gnatformat.Formatting is
       Ignored : Natural;
    begin
       return Restore_Off_On_Sections
-               (Original_Source, Formatted_Source, Ignored);
+               (Original_Source, Formatted_Source, None, Ignored);
    end Restore_Off_On_Sections;
 
    ------------
@@ -413,6 +432,7 @@ package body Gnatformat.Formatting is
                 (Ada.Strings.Unbounded.To_Unbounded_String
                    (Langkit_Support.Text.To_UTF8 (Original_Text)),
                  Formatted_Source,
+                 None,
                  Unpaired_Count)
             else Formatted_Source);
 
@@ -1349,36 +1369,105 @@ package body Gnatformat.Formatting is
       end if;
 
       declare
-         use Langkit_Support.Generic_API;
+         use Ada.Strings.Unbounded;
+         use Libadalang.Common;
+         use Langkit_Support.Text;
 
-         Document : constant Prettier_Ada.Documents.Document_Type :=
-           Unparsing.Unparse_To_Prettier
-             (Libadalang.Generic_API.To_Generic_Node (Enclosing_Node),
-              Configuration);
+         Edit_Range : Source_Location_Range := Enclosing_Node.Sloc_Range;
 
-         Diagnostics    : constant Diagnostics_Vectors.Vector :=
-           Diagnostics_Array_To_Vector (Unit.Diagnostics);
-         Text_Edit_Sloc : Langkit_Support.Slocs.Source_Location_Range :=
-           Enclosing_Node.Sloc_Range;
+         function Original_Edit_Text return Unbounded_String;
+         --  Include indentation only when the edit replaces it.
+
+         function Replacement_Text return Unbounded_String;
+
+         ------------------------
+         -- Original_Edit_Text --
+         ------------------------
+
+         function Original_Edit_Text return Unbounded_String is
+            First_Token : constant Token_Reference :=
+              Unit.Lookup_Token (Start_Sloc (Edit_Range));
+            Source      : constant Text_Type :=
+              Text (First_Token, Enclosing_Node.Token_End);
+            First       : Positive :=
+              Raw_Data (Enclosing_Node.Token_Start).Source_First;
+         begin
+            --  If the edit includes indentation, stop at the line break
+            --  even when the whitespace token spans both lines.
+            if Edit_Range.Start_Column = 1 then
+               while First > Source'First
+                 and then Source (First - 1) /= Chars.LF
+               loop
+                  First := First - 1;
+               end loop;
+            end if;
+
+            return +To_UTF8 (Source (First .. Source'Last));
+         end Original_Edit_Text;
+
+         -----------------
+         -- Format_Node --
+         -----------------
+
+         function Format_Node return Unbounded_String
+         is (Prettier_Ada.Documents.Format
+               (Langkit_Support.Generic_API.Unparsing.Unparse_To_Prettier
+                  (Libadalang.Generic_API.To_Generic_Node (Enclosing_Node),
+                   Configuration),
+                Prettier_Format_Options));
+
+         ----------------------
+         -- Replacement_Text --
+         ----------------------
+
+         function Replacement_Text return Unbounded_String is
+            Open_Section   : Marker_Family := None;
+            Boundary_Index : Natural;
+            Ignored_Count  : Natural := 0;
+         begin
+            --  Track the open section before the edit. Only lines between
+            --  the node's first and last tokens can contain a marker.
+            for Line in 1 .. Natural (Edit_Range.End_Line) - 1 loop
+               declare
+                  Previously_Open : constant Marker_Family := Open_Section;
+               begin
+                  Read_Source_Marker
+                    (Unit.Get_Line (Line),
+                     Open_Section,
+                     Boundary_Index,
+                     Ignored_Count);
+
+                  if Line > Natural (Edit_Range.Start_Line)
+                    and then Boundary_Index /= 0
+                  then
+                     --  At the first boundary inside the edit, Previously_Open
+                     --  is still the state at the start of the fragment.
+                     return Restore_Off_On_Sections
+                              (Original_Edit_Text,
+                               Format_Node,
+                               Previously_Open,
+                               Ignored_Count);
+                  end if;
+               end;
+            end loop;
+
+            --  With no boundary inside the edit, format all of it or none.
+            return
+              (if Open_Section = None
+               then Format_Node
+               else Original_Edit_Text);
+         end Replacement_Text;
       begin
-         if Offset_Set and then Enclosing_Node.Sloc_Range.Start_Column /= 1
-         then
-            --  Reset the formatted node start column position to be able to
-            --  get the right indented text edit (to trim the spaces added as
-            --  offset) when the formatted node is rewritten
-            Text_Edit_Sloc.Start_Column := 1;
+         if Offset_Set then
+            Edit_Range.Start_Column := 1;
          end if;
 
-         return Formatting_Edit_Type'
-                  (Unit           => Unit,
-                   Text_Edit      =>
-                     Text_Edit_Type'
-                       (Location => Text_Edit_Sloc,
-                        Text     =>
-                          Prettier_Ada.Documents.Format
-                            (Document, Prettier_Format_Options)),
-                   Formatted_Node => Enclosing_Node,
-                   Diagnostics    => Diagnostics);
+         return
+           (Unit           => Unit,
+            Text_Edit      =>
+              (Location => Edit_Range, Text => Replacement_Text),
+            Formatted_Node => Enclosing_Node,
+            Diagnostics    => Diagnostics_Array_To_Vector (Unit.Diagnostics));
       end;
    end Range_Format;
 
