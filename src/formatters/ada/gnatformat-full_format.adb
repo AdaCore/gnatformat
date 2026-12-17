@@ -261,9 +261,8 @@ package body Gnatformat.Full_Format is
                             (Diagnotic))];
 
                begin
-                  return
-                    Format_Source_Result'
-                      (Status => Failed, Diagnostics => Diagnostics);
+                  return Format_Source_Result'
+                           (Status => Failed, Diagnostics => Diagnostics);
                end;
             end if;
 
@@ -271,44 +270,43 @@ package body Gnatformat.Full_Format is
             --  Encode it back into the same encoding used to decode Source so
             --  that the formatted source keeps the input encoding.
 
-            return
-              Format_Source_Result'
-                (Status           => Formatted,
-                 Formatted_Source =>
-                   Encodings.Encode
-                     (Gnatformat.Formatting.Format
-                        (Unit           =>
-                           (case Identifier_Casing is
-                              when Gnatformat.Configuration.Keep  => Unit,
-                              when Gnatformat.Configuration.Definition
-                                 | Gnatformat.Configuration.Lower
-                                 | Gnatformat.Configuration.Upper
-                                 | Gnatformat.Configuration.Mixed =>
-                                Gnatformat.Identifier_Casing.Normalized_Unit
-                                  (Unit, Identifier_Casing)),
-                         Format_Options => Project_Formatting_Config,
-                         Configuration  => Unparsing_Config),
-                      Encoding));
+            return Format_Source_Result'
+                     (Status           => Formatted,
+                      Formatted_Source =>
+                        Encodings.Encode
+                          (Gnatformat.Formatting.Format
+                             (Unit           =>
+                                (case Identifier_Casing is
+                                   when Gnatformat.Configuration.Keep  => Unit,
+                                   when Gnatformat.Configuration.Definition
+                                      | Gnatformat.Configuration.Lower
+                                      | Gnatformat.Configuration.Upper
+                                      | Gnatformat.Configuration.Mixed =>
+                                     Gnatformat
+                                       .Identifier_Casing
+                                       .Normalized_Unit
+                                          (Unit, Identifier_Casing)),
+                              Format_Options => Project_Formatting_Config,
+                              Configuration  => Unparsing_Config),
+                           Encoding));
          end;
 
       exception
          when E : Encodings.Undetermined_Encoding_Error =>
-            return
-              Format_Source_Result'
-                (Status      => Failed,
-                 Diagnostics =>
-                   [Ada.Strings.Unbounded.To_Unbounded_String
-                      (Ada.Exceptions.Exception_Message (E)
-                       & ". Use --charset or the project's Charset "
-                       & "attribute to format it.")]);
+            return Format_Source_Result'
+                     (Status      => Failed,
+                      Diagnostics =>
+                        [Ada.Strings.Unbounded.To_Unbounded_String
+                           (Ada.Exceptions.Exception_Message (E)
+                            & ". Use --charset or the project's Charset "
+                            & "attribute to format it.")]);
 
          when E : Encodings.Incompatible_BOM_Error =>
-            return
-              Format_Source_Result'
-                (Status      => Failed,
-                 Diagnostics =>
-                   [Ada.Strings.Unbounded.To_Unbounded_String
-                      (Ada.Exceptions.Exception_Message (E))]);
+            return Format_Source_Result'
+                     (Status      => Failed,
+                      Diagnostics =>
+                        [Ada.Strings.Unbounded.To_Unbounded_String
+                           (Ada.Exceptions.Exception_Message (E))]);
       end Format_Source;
 
       ----------------------------

@@ -106,13 +106,12 @@ package body Gnatformat.Command_Line.Configuration is
          return Gnatformat.Configuration.Optional_Files_Vector is
       begin
          if Value = Override_Layout.No_Results then
-            return
-              Gnatformat.Configuration.Optional_Files_Vector'(Is_Set => False);
+            return Gnatformat.Configuration.Optional_Files_Vector'
+                     (Is_Set => False);
          end if;
 
-         return
-           Gnatformat.Configuration.Optional_Files_Vector'
-             (Is_Set => True, Value => [for V of Value => V]);
+         return Gnatformat.Configuration.Optional_Files_Vector'
+                  (Is_Set => True, Value => [for V of Value => V]);
 
       end To_Optional_Files_Vector;
 

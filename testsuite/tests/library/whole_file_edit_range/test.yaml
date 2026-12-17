@@ -1,0 +1,2 @@
+description: A selection spanning the compilation unit replaces the whole file, including trailing comments.
+driver: gnatformat_library

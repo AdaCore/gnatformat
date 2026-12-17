@@ -66,8 +66,8 @@ package body Gnatformat.Range_Format is
          return Original_Unit;
       end if;
 
-      return
-        Gnatformat.Identifier_Casing.Normalized_Unit (Original_Unit, Casing);
+      return Gnatformat.Identifier_Casing.Normalized_Unit
+               (Original_Unit, Casing);
    end Casing_Normalized_Unit;
 
    --------------------

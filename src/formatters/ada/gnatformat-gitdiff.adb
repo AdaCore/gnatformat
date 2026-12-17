@@ -53,8 +53,8 @@ package body Gnatformat.Gitdiff is
    is
       use Slocs;
    begin
-      return
-        Start_Sloc (Possibly_Containing) <= Start_Sloc (Possibly_Contained)
+      return Start_Sloc (Possibly_Containing)
+        <= Start_Sloc (Possibly_Contained)
         and then
           End_Sloc (Possibly_Contained) <= End_Sloc (Possibly_Containing);
    end Contains;
@@ -67,8 +67,7 @@ package body Gnatformat.Gitdiff is
    is
       use Slocs;
    begin
-      return
-        End_Sloc (Sloc1) < Start_Sloc (Sloc2)
+      return End_Sloc (Sloc1) < Start_Sloc (Sloc2)
         or else End_Sloc (Sloc2) < Start_Sloc (Sloc1);
    end Are_Disjoint;
 
