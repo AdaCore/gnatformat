@@ -166,12 +166,11 @@ package body Gnatformat.Encodings is
          return Text;
       end if;
 
-      return
-        Ada.Strings.Unbounded.To_Unbounded_String
-          (GNATCOLL.Iconv.Iconv
-             (Input     => Text_Access.all (1 .. Text_Length),
-              To_Code   => To_Code,
-              From_Code => From_Code));
+      return Ada.Strings.Unbounded.To_Unbounded_String
+               (GNATCOLL.Iconv.Iconv
+                  (Input     => Text_Access.all (1 .. Text_Length),
+                   To_Code   => To_Code,
+                   From_Code => From_Code));
    end Convert;
 
    ------------
@@ -401,8 +400,7 @@ package body Gnatformat.Encodings is
       use type Ada.Strings.Unbounded.Unbounded_String;
 
    begin
-      return
-        BOM (Encoding)
+      return BOM (Encoding)
         & Encode
             (Utf_8_Text, Ada.Strings.Unbounded.To_String (Encoding.Charset));
    end Encode;

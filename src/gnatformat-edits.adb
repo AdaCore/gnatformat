@@ -296,8 +296,7 @@ package body Gnatformat.Edits is
       use Langkit_Support.Slocs;
 
    begin
-      return
-        Simple_Name (Edit.Unit.Get_Filename)
+      return Simple_Name (Edit.Unit.Get_Filename)
         & "("
         & Edit.Formatted_Node.Image
         & ") - "

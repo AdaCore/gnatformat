@@ -31,12 +31,12 @@ package body Gnatformat.Project is
    begin
       if Project_Tree.Is_Defined then
          begin
-            return
-              Libadalang.Analysis.Create_Context
-                (File_Reader   => File_Reader,
-                 Unit_Provider =>
-                   Libadalang.Project_Provider.Create_Project_Unit_Provider
-                     (Project_Tree));
+            return Libadalang.Analysis.Create_Context
+                     (File_Reader   => File_Reader,
+                      Unit_Provider =>
+                        Libadalang
+                          .Project_Provider
+                          .Create_Project_Unit_Provider (Project_Tree));
 
          exception
             when others =>
@@ -141,13 +141,12 @@ package body Gnatformat.Project is
          --  This is an visible source to the project
 
          else
-            return
-              Project_Source_Record'
-                (File           =>
-                   GNATCOLL.VFS.Create_From_UTF8
-                     (Resolved_Source.Path_Name.String_Value),
-                 Visible        => True,
-                 Visible_Source => Resolved_Source);
+            return Project_Source_Record'
+                     (File           =>
+                        GNATCOLL.VFS.Create_From_UTF8
+                          (Resolved_Source.Path_Name.String_Value),
+                      Visible        => True,
+                      Visible_Source => Resolved_Source);
          end if;
       end;
    end To_Project_Source;
@@ -397,9 +396,8 @@ package body Gnatformat.Project is
               ("Explicitly provided project does not have a .gpr extension "
                & "- implicitly adding it");
 
-            return
-              GNATCOLL.VFS.Create_From_UTF8
-                (Explicit_Project.Display_Full_Name & ".gpr");
+            return GNATCOLL.VFS.Create_From_UTF8
+                     (Explicit_Project.Display_Full_Name & ".gpr");
 
          else
             return Explicit_Project;

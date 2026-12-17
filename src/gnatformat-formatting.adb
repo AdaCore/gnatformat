@@ -691,12 +691,11 @@ package body Gnatformat.Formatting is
 
       --  Finally restore the Off / On regions based on the markers
 
-      return
-        Restore_Off_On_Sections
-          (Original_Source,
-           Original_Source_Markers,
-           Formatted_Source,
-           Formatted_Source_Markers);
+      return Restore_Off_On_Sections
+               (Original_Source,
+                Original_Source_Markers,
+                Formatted_Source,
+                Formatted_Source_Markers);
    end Restore_Off_On_Sections;
 
    -----------------------------
@@ -711,9 +710,8 @@ package body Gnatformat.Formatting is
       Unpaired_Markers_Ignored : Unpaired_Diagnostic_Vector := [];
 
    begin
-      return
-        Restore_Off_On_Sections
-          (Original_Source, Formatted_Source, Unpaired_Markers_Ignored);
+      return Restore_Off_On_Sections
+               (Original_Source, Formatted_Source, Unpaired_Markers_Ignored);
    end Restore_Off_On_Sections;
 
    ------------
@@ -975,9 +973,8 @@ package body Gnatformat.Formatting is
             return No_Ada_Node;
          end if;
 
-         return
-           Unit.Root.Lookup (Start_Sloc (Sloc_Range (Data (Crt_Token))))
-             .As_Ada_Node;
+         return Unit.Root.Lookup (Start_Sloc (Sloc_Range (Data (Crt_Token))))
+                  .As_Ada_Node;
       end Lookup;
 
       function Widen_Initial_Selection
@@ -1018,12 +1015,11 @@ package body Gnatformat.Formatting is
             end if;
          end if;
 
-         return
-           Source_Location_Range'
-             (Start_Line   => SL_Range.Start_Line,
-              End_Line     => End_Line,
-              Start_Column => 0,
-              End_Column   => End_Column);
+         return Source_Location_Range'
+                  (Start_Line   => SL_Range.Start_Line,
+                   End_Line     => End_Line,
+                   Start_Column => 0,
+                   End_Column   => End_Column);
 
       end Widen_Initial_Selection;
 
@@ -1129,10 +1125,11 @@ package body Gnatformat.Formatting is
       is
          pragma Assert (Start_Node /= End_Node);
       begin
-         return
-           (Start_Node.Sloc_Range.Start_Line > End_Node.Sloc_Range.Start_Line
-            and then
-              Start_Node.Sloc_Range.End_Line < End_Node.Sloc_Range.End_Line)
+         return (Start_Node.Sloc_Range.Start_Line
+                 > End_Node.Sloc_Range.Start_Line
+                 and then
+                   Start_Node.Sloc_Range.End_Line
+                   < End_Node.Sloc_Range.End_Line)
            or else
              (Start_Node.Sloc_Range.Start_Line < End_Node.Sloc_Range.Start_Line
               and then
@@ -1546,8 +1543,8 @@ package body Gnatformat.Formatting is
         (if Node.Is_Null then [] else Node.Parents (False));
 
    begin
-      return
-        Parent_Based_Indentation (Parents, Indentation, Inline_Indentation);
+      return Parent_Based_Indentation
+               (Parents, Indentation, Inline_Indentation);
    end Estimate_Indentation;
 
    --------------------
@@ -1584,13 +1581,12 @@ package body Gnatformat.Formatting is
       --  invoking the unparsering.
 
       if Unit.Has_Diagnostics then
-         return
-           Formatting_Edit_Type'
-             (Unit           => Unit,
-              Text_Edit      => No_Text_Edit,
-              Formatted_Node => No_Ada_Node,
-              Diagnostics    =>
-                Diagnostics_Array_To_Vector (Unit.Diagnostics));
+         return Formatting_Edit_Type'
+                  (Unit           => Unit,
+                   Text_Edit      => No_Text_Edit,
+                   Formatted_Node => No_Ada_Node,
+                   Diagnostics    =>
+                     Diagnostics_Array_To_Vector (Unit.Diagnostics));
       end if;
 
       --  If no selection range is provided dispatch to format the whole unit
@@ -1620,12 +1616,11 @@ package body Gnatformat.Formatting is
                  Langkit_Support.Text.To_Text
                    ("End of file selection is not allowed!"));
 
-            return
-              Formatting_Edit_Type'
-                (Unit           => Unit,
-                 Text_Edit      => No_Text_Edit,
-                 Formatted_Node => Libadalang.Analysis.No_Ada_Node,
-                 Diagnostics    => Diagnostics_Vector);
+            return Formatting_Edit_Type'
+                     (Unit           => Unit,
+                      Text_Edit      => No_Text_Edit,
+                      Formatted_Node => Libadalang.Analysis.No_Ada_Node,
+                      Diagnostics    => Diagnostics_Vector);
          end;
       end if;
 
@@ -1730,17 +1725,16 @@ package body Gnatformat.Formatting is
             Text_Edit_Sloc.Start_Column := 1;
          end if;
 
-         return
-           Formatting_Edit_Type'
-             (Unit           => Unit,
-              Text_Edit      =>
-                Text_Edit_Type'
-                  (Location => Text_Edit_Sloc,
-                   Text     =>
-                     Prettier_Ada.Documents.Format
-                       (Document, Prettier_Format_Options)),
-              Formatted_Node => Enclosing_Node,
-              Diagnostics    => Diagnostics);
+         return Formatting_Edit_Type'
+                  (Unit           => Unit,
+                   Text_Edit      =>
+                     Text_Edit_Type'
+                       (Location => Text_Edit_Sloc,
+                        Text     =>
+                          Prettier_Ada.Documents.Format
+                            (Document, Prettier_Format_Options)),
+                   Formatted_Node => Enclosing_Node,
+                   Diagnostics    => Diagnostics);
       end;
    end Range_Format;
 

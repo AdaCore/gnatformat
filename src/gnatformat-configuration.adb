@@ -125,11 +125,11 @@ package body Gnatformat.Configuration is
            Overriddings_Array_Access.all;
       begin
          GNATCOLL.VFS.Unchecked_Free (Overriddings_Array_Access);
-         return
-           Load_Unparsing_Configuration
-             (Unparsing_Configuration_File => Default_Unparsing_Configuration,
-              Overriddings                 => Overridings,
-              Diagnostics                  => Diagnostics);
+         return Load_Unparsing_Configuration
+                  (Unparsing_Configuration_File =>
+                     Default_Unparsing_Configuration,
+                   Overriddings                 => Overridings,
+                   Diagnostics                  => Diagnostics);
       end;
    end Compute_Unparsing_Configuration;
 
@@ -149,11 +149,11 @@ package body Gnatformat.Configuration is
         Into (Format_Options, Source);
 
    begin
-      return
-        Compute_Unparsing_Configuration
-          (Format_Options                  => Basic_Format_Options,
-           Default_Unparsing_Configuration => Default_Unparsing_Configuration,
-           Diagnostics                     => Diagnostics);
+      return Compute_Unparsing_Configuration
+               (Format_Options                  => Basic_Format_Options,
+                Default_Unparsing_Configuration =>
+                  Default_Unparsing_Configuration,
+                Diagnostics                     => Diagnostics);
    end Compute_Unparsing_Configuration;
 
    -----------------------------------
@@ -461,8 +461,7 @@ package body Gnatformat.Configuration is
       use Optional_End_Of_Line_Kinds;
 
    begin
-      return
-        Into (Self, Source_Filename).End_Of_Line
+      return Into (Self, Source_Filename).End_Of_Line
         or Default_Basic_Format_Options.End_Of_Line.Value;
    end Get_End_Of_Line;
 
@@ -477,8 +476,7 @@ package body Gnatformat.Configuration is
       use Optional_Keyword_Casing_Kinds;
 
    begin
-      return
-        Into (Self, Source_Filename).Keyword_Casing
+      return Into (Self, Source_Filename).Keyword_Casing
         or Default_Basic_Format_Options.Keyword_Casing.Value;
    end Get_Keyword_Casing;
 
@@ -493,8 +491,7 @@ package body Gnatformat.Configuration is
       use Optional_Identifier_Casing_Kinds;
 
    begin
-      return
-        Into (Self, Source_Filename).Identifier_Casing
+      return Into (Self, Source_Filename).Identifier_Casing
         or Default_Basic_Format_Options.Identifier_Casing.Value;
    end Get_Identifier_Casing;
 
@@ -586,8 +583,7 @@ package body Gnatformat.Configuration is
       use Optional_Positives;
 
    begin
-      return
-        Into (Self, Source_Filename).Indentation
+      return Into (Self, Source_Filename).Indentation
         or Default_Basic_Format_Options.Indentation.Value;
    end Get_Indentation;
 
@@ -601,8 +597,7 @@ package body Gnatformat.Configuration is
       use Optional_Positives;
 
    begin
-      return
-        Into (Self, Source_Filename).Indentation_Continuation
+      return Into (Self, Source_Filename).Indentation_Continuation
         or Default_Basic_Format_Options.Indentation_Continuation.Value;
    end Get_Indentation_Continuation;
 
@@ -617,8 +612,7 @@ package body Gnatformat.Configuration is
       use Optional_Indentation_Kinds;
 
    begin
-      return
-        Into (Self, Source_Filename).Indentation_Kind
+      return Into (Self, Source_Filename).Indentation_Kind
         or Default_Basic_Format_Options.Indentation_Kind.Value;
    end Get_Indentation_Kind;
 
@@ -632,8 +626,7 @@ package body Gnatformat.Configuration is
       use Optional_Positives;
 
    begin
-      return
-        Into (Self, Source_Filename).Width
+      return Into (Self, Source_Filename).Width
         or Default_Basic_Format_Options.Width.Value;
    end Get_Width;
 
@@ -682,15 +675,14 @@ package body Gnatformat.Configuration is
                   when CRLF => Prettier_Ada.Documents.CRLF));
 
    begin
-      return
-        Prettier_Ada.Documents.Format_Options_Type'
-          (Width       => Width,
-           Indentation =>
-             (Indentation_Kind,
-              Indentation,
-              Indentation_Continuation,
-              Indentation_Offset),
-           End_Of_Line => End_Of_Line);
+      return Prettier_Ada.Documents.Format_Options_Type'
+               (Width       => Width,
+                Indentation =>
+                  (Indentation_Kind,
+                   Indentation,
+                   Indentation_Continuation,
+                   Indentation_Offset),
+                End_Of_Line => End_Of_Line);
    end Into;
 
    ----------
@@ -885,12 +877,11 @@ package body Gnatformat.Configuration is
          end if;
       end loop;
 
-      return
-        Unparsing.Load_Unparsing_Config
-          (Libadalang.Generic_API.Ada_Lang_Id,
-           Unparsing_Configuration_File.Display_Full_Name,
-           Diagnostics,
-           Overridings => Overriddings);
+      return Unparsing.Load_Unparsing_Config
+               (Libadalang.Generic_API.Ada_Lang_Id,
+                Unparsing_Configuration_File.Display_Full_Name,
+                Diagnostics,
+                Overridings => Overriddings);
 
    exception
       when E : Constraint_Error =>
@@ -987,12 +978,11 @@ package body Gnatformat.Configuration is
          return File;
       end if;
 
-      return
-        GNATCOLL.VFS.Join
-          (GNATCOLL.VFS.Create_From_UTF8
-             (Self.Project.Value.Path_Name.String_Value)
-             .Dir,
-           File);
+      return GNATCOLL.VFS.Join
+               (GNATCOLL.VFS.Create_From_UTF8
+                  (Self.Project.Value.Path_Name.String_Value)
+                  .Dir,
+                File);
    end Resolve_File;
 
    -------------------
@@ -1269,11 +1259,10 @@ package body Gnatformat.Configuration is
                end if;
 
                begin
-                  return
-                    Optional_Files_Vector'
-                      (Is_Set => True,
-                       Value  =>
-                         [for V of Values => To_Virtual_File (V.Text)]);
+                  return Optional_Files_Vector'
+                           (Is_Set => True,
+                            Value  =>
+                              [for V of Values => To_Virtual_File (V.Text)]);
                exception
                   when others =>
                      Gnatformat_Trace.Trace ("Virtual file creation failed");

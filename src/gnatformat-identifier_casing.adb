@@ -145,8 +145,7 @@ package body Gnatformat.Identifier_Casing is
            Libadalang.Sources.Canonicalize (Right);
 
       begin
-         return
-           Left_Fold.Success
+         return Left_Fold.Success
            and then Right_Fold.Success
            and then Left_Fold.Symbol = Right_Fold.Symbol;
       end Same_Identifier;
@@ -321,11 +320,10 @@ package body Gnatformat.Identifier_Casing is
             return Source;
          end if;
 
-         return
-           Gnatformat.Formatting.Restore_Off_On_Sections
-             (Original_Source  => Source,
-              Formatted_Source =>
-                Gnatformat.Edits.Apply_Edits (Source, Edits));
+         return Gnatformat.Formatting.Restore_Off_On_Sections
+                  (Original_Source  => Source,
+                   Formatted_Source =>
+                     Gnatformat.Edits.Apply_Edits (Source, Edits));
       end;
 
    exception
