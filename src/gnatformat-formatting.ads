@@ -54,7 +54,8 @@ package Gnatformat.Formatting is
       return Gnatformat.Edits.Formatting_Edit_Type;
    --  Range formats a section of Unit using the provided Format_Options and
    --  Configuration. The section is computed based on the bottommost node that
-   --  includes Selection_Range.
+   --  includes Selection_Range. If that node is the compilation unit, the
+   --  edit replaces the entire file, including leading and trailing comments.
    --  If Unit has parsing errors, returns its diagnostics with No_Text_Edit
    --  and No_Ada_Node, without attempting to format it.
 

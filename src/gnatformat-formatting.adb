@@ -788,14 +788,13 @@ package body Gnatformat.Formatting is
 
    end Format;
 
-   function Format_Unit
+   function Format_Whole_Unit
      (Unit             : Libadalang.Analysis.Analysis_Unit;
-      Options          : Gnatformat.Configuration.Format_Options_Type;
-      --  Unparsing_Config_File : GNATCOLL.VFS.Virtual_File)
+      Options          : Prettier_Ada.Documents.Format_Options_Type;
       Unparsing_Config :
         Langkit_Support.Generic_API.Unparsing.Unparsing_Configuration)
       return Gnatformat.Edits.Formatting_Edit_Type;
-   --  Gnatformat library entry point for the whole Unit formatting
+   --  Return a single edit that replaces the entire source of Unit.
 
    function Diagnostics_Array_To_Vector
      (Arr : Diagnostics_Array) return Diagnostics_Vectors.Vector;
@@ -850,42 +849,42 @@ package body Gnatformat.Formatting is
       return V;
    end Diagnostics_Array_To_Vector;
 
-   -------------------
-   --  Format_Unit  --
-   -------------------
+   -----------------------
+   -- Format_Whole_Unit --
+   -----------------------
 
-   function Format_Unit
+   function Format_Whole_Unit
      (Unit             : Libadalang.Analysis.Analysis_Unit;
-      Options          : Gnatformat.Configuration.Format_Options_Type;
+      Options          : Prettier_Ada.Documents.Format_Options_Type;
       Unparsing_Config :
         Langkit_Support.Generic_API.Unparsing.Unparsing_Configuration)
       return Gnatformat.Edits.Formatting_Edit_Type
    is
       use Ada.Strings.Unbounded;
       use Gnatformat.Edits;
-      use Libadalang.Analysis;
+      use Libadalang.Common;
       use Langkit_Support.Slocs;
 
-      SL_Root : constant Source_Location_Range := Unit.Root.Sloc_Range;
+      --  The replacement includes comments outside the syntax tree's range.
+      --  For example, if "-- footer" follows "end Demo;", stopping the edit
+      --  at the semicolon would leave the original footer below the new one.
+      Whole_File_Range : constant Source_Location_Range :=
+        Make_Range ((1, 1), End_Sloc (Sloc_Range (Data (Unit.Last_Token))));
 
-      Formatted_Str : constant Unbounded_String :=
+      Formatted_Source : constant Unbounded_String :=
         Format
-          (Unit           => Unit,
+          (Unit           => Libadalang.Generic_API.To_Generic_Unit (Unit),
            Format_Options => Options,
            Configuration  => Unparsing_Config);
 
-      Diagnostics_V : constant Diagnostics_Vectors.Vector :=
-        Diagnostics_Array_To_Vector (Unit.Diagnostics);
-
    begin
       return
-        Formatting_Edit_Type'
-          (Unit           => Unit,
-           Text_Edit      =>
-             Text_Edit_Type'(Location => SL_Root, Text => Formatted_Str),
-           Formatted_Node => Unit.Root,
-           Diagnostics    => Diagnostics_V);
-   end Format_Unit;
+        (Unit           => Unit,
+         Text_Edit      =>
+           (Location => Whole_File_Range, Text => Formatted_Source),
+         Formatted_Node => Unit.Root,
+         Diagnostics    => Diagnostics_Array_To_Vector (Unit.Diagnostics));
+   end Format_Whole_Unit;
 
    ---------------------------
    -- Find_Matching_Parents --
@@ -1597,11 +1596,10 @@ package body Gnatformat.Formatting is
       --  If no selection range is provided dispatch to format the whole unit
 
       if Selection_Range = No_Source_Location_Range then
-         return
-           Format_Unit
-             (Unit             => Unit,
-              Options          => Format_Options,
-              Unparsing_Config => Configuration);
+         return Format_Whole_Unit
+                  (Unit             => Unit,
+                   Options          => Prettier_Format_Options,
+                   Unparsing_Config => Configuration);
       end if;
 
       --  If the selection starts after the
@@ -1705,9 +1703,12 @@ package body Gnatformat.Formatting is
          end if;
       end;
 
-      --  3. Rewrite the enclosing node relative to the input selection and
-      --     return the formatted edits with the new SLOC related to the text
-      --     edit to be used by the IDE's for the range formatting.
+      --  3. Format the enclosing node and return the range it replaces.
+      if Equals (Enclosing_Node, Unit.Root) then
+         return Format_Whole_Unit
+                  (Unit, Prettier_Format_Options, Configuration);
+      end if;
+
       declare
          use Langkit_Support.Generic_API;
 
@@ -1727,16 +1728,6 @@ package body Gnatformat.Formatting is
             --  get the right indented text edit (to trim the spaces added as
             --  offset) when the formatted node is rewritten
             Text_Edit_Sloc.Start_Column := 1;
-         end if;
-
-         if Libadalang.Analysis.Equals (Enclosing_Node, Unit.Root) then
-            --  If the selection range enclosing node is the compilation unit
-            --  the SLOC range of the text edit should be corrected in order
-            --  to take as start of selection the first line of the unit and
-            --  not the line where the first Ada node is located. This will
-            --  avoid header comments duplication and the text edits will be
-            --  applied from the first line of the unit.
-            Text_Edit_Sloc.Start_Line := 1;
          end if;
 
          return
