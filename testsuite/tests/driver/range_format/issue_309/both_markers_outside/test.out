@@ -1,0 +1,5 @@
+demo.adb(<ReturnStmt demo.adb:4:7-5:22>) - 4:1-5:22
+^
+      return 1
+               +   2;$
+

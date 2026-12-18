@@ -3,6 +3,7 @@
 --  SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 --
 
+with Ada.Characters.Conversions;
 with Ada.Characters.Latin_1;
 with Ada.Containers;
 with Ada.Containers.Vectors;
@@ -23,74 +24,163 @@ package body Gnatformat.Formatting is
    renames Ada.Strings.Unbounded.To_Unbounded_String;
 
    type Marker_Kind is (Off, On);
-   --  A marker can indicate either the start or the end of an On / Off
-   --  section.
+   type Marker_Family is (None, Format_Marker, PP_Marker, Read_Only_Marker);
+   subtype Known_Marker is
+     Marker_Family range Format_Marker .. Read_Only_Marker;
 
-   function "<" (Left, Right : Marker_Kind) return Boolean
-   is (if Left = Right then False else Left = Off and Right = On);
-   --  The Off marker is always expected before the On marker
-
-   type On_Off_Section_Marker is
+   type Marker_Pair is
      array (Marker_Kind) of Ada.Strings.Unbounded.Unbounded_String;
-
-   type On_Off_Section_Marker_Index is new Positive;
-
-   type On_Off_Section_Marker_Array is
-     array (On_Off_Section_Marker_Index range <>) of On_Off_Section_Marker;
-
-   On_Off_Section_Markers : constant On_Off_Section_Marker_Array :=
+   On_Off_Section_Markers : constant array (Known_Marker) of Marker_Pair :=
      [[+"--!format off", +"--!format on"],
       [+"--!pp off", +"--!pp on"],
       [+"--  begin read only", +"--  end read only"]];
 
-   type Marker_Information_Record is record
-      Index_On_String : Positive;
-      --  The character (byte) index of the String where this marker starts
-
-      Marker_Index : On_Off_Section_Marker_Index;
-      --  The index (identifier) of this marker on the markers list
-      --  On_Off_Section_Markers.
-
-      Kind : Marker_Kind;
+   type Section_Boundary is record
+      Family   : Known_Marker;
+      Kind     : Marker_Kind;
+      Position : Positive;
    end record;
 
-   function "<" (Left, Right : Marker_Information_Record) return Boolean
-   is (case Left.Index_On_String = Right.Index_On_String is
-         when True  =>
-           (case Left.Marker_Index = Right.Marker_Index is
-              when True  => Left.Kind < Right.Kind,
-              when False => Left.Marker_Index < Right.Marker_Index),
-         when False => Left.Index_On_String < Right.Index_On_String);
-   --  Markers are sorted on the following order:
-   --  1) The character (byte) index of the String where the marker starts
-   --  2) Their kind (Off marker is expected before than On marker)
-   --  3) The index (identifier) of this marker on the markers list
-   --     On_Off_Section_Markers.
+   package Section_Boundaries is new
+     Ada.Containers.Vectors (Positive, Section_Boundary);
 
-   package Marker_Information_Vectors is new
-     Ada.Containers.Vectors (Positive, Marker_Information_Record);
-   subtype Marker_Information_Vector is Marker_Information_Vectors.Vector;
-   package Marker_Info_Vector_Sorting is new
-     Marker_Information_Vectors.Generic_Sorting ("<");
+   --  Read the same whole-line directives from Libadalang's decoded source
+   --  and from the UTF-8 text returned by the formatter.
+   generic
+      type Code_Unit is (<>);
+      type Line_Text is array (Positive range <>) of Code_Unit;
+      with function From_ASCII (S : String) return Line_Text;
+   procedure Read_Marker_Line
+     (Line           : Line_Text;
+      Open_Section   : in out Marker_Family;
+      Boundary_Index : out Natural;
+      Unpaired_Count : in out Natural);
+   --  In "   --!format off", Boundary_Index points to the first space:
+   --  keep the original text from there. In "   --!format on", it points
+   --  to the first dash: keep the three spaces, then resume formatted text.
+   --  Zero means this line neither opens nor closes a section.
 
-   package Unpaired_Diagnostic_Vectors is new
-     Ada.Containers.Vectors (Positive, Marker_Information_Record);
-   subtype Unpaired_Diagnostic_Vector is Unpaired_Diagnostic_Vectors.Vector;
-   package Unpaired_Info_Vector_Sorting is new
-     Unpaired_Diagnostic_Vectors.Generic_Sorting ("<");
+   ----------------------
+   -- Read_Marker_Line --
+   ----------------------
+
+   procedure Read_Marker_Line
+     (Line           : Line_Text;
+      Open_Section   : in out Marker_Family;
+      Boundary_Index : out Natural;
+      Unpaired_Count : in out Natural)
+   is
+      Space : constant Code_Unit := Code_Unit'Val (Character'Pos (' '));
+      Tab   : constant Code_Unit :=
+        Code_Unit'Val (Character'Pos (Ada.Characters.Latin_1.HT));
+      LF    : constant Code_Unit :=
+        Code_Unit'Val (Character'Pos (Ada.Characters.Latin_1.LF));
+      CR    : constant Code_Unit :=
+        Code_Unit'Val (Character'Pos (Ada.Characters.Latin_1.CR));
+      Dash  : constant Code_Unit := Code_Unit'Val (Character'Pos ('-'));
+      First : Positive := Line'First;
+      Last  : Natural := Line'Last;
+   begin
+      Boundary_Index := 0;
+
+      --  Only whole-line comments can be markers. Skip the indentation.
+      while First <= Last and then Line (First) in Space | Tab loop
+         First := First + 1;
+      end loop;
+
+      if First >= Last
+        or else Line (First) /= Dash
+        or else Line (First + 1) /= Dash
+      then
+         return;
+      end if;
+
+      --  Line terminators are not part of the directive.
+      if Line (Last) = LF then
+         Last := Last - 1;
+      end if;
+
+      if Line (Last) = CR then
+         Last := Last - 1;
+      end if;
+
+      while Last > First and then Line (Last) in Space | Tab loop
+         Last := Last - 1;
+      end loop;
+
+      for Family in Known_Marker loop
+         for Kind in Marker_Kind loop
+            declare
+               Spelling : Ada.Strings.Unbounded.Unbounded_String renames
+                 On_Off_Section_Markers (Family) (Kind);
+            begin
+               if Last - First + 1 = Ada.Strings.Unbounded.Length (Spelling)
+                 and then
+                   Line (First .. Last)
+                   = From_ASCII (Ada.Strings.Unbounded.To_String (Spelling))
+               then
+                  case Kind is
+                     when Off =>
+                        --  Ignore a repeated Off, but do not nest families.
+                        if Open_Section = None then
+                           Open_Section := Family;
+                           Boundary_Index := Line'First;
+                        elsif Open_Section /= Family then
+                           raise Off_On_Invalid_Marker
+                             with
+                               "On / Off marker section mismatch, expected """
+                               & Ada.Strings.Unbounded.To_String
+                                   (On_Off_Section_Markers (Open_Section) (On))
+                               & """, found """
+                               & Ada.Strings.Unbounded.To_String (Spelling)
+                               & """";
+                        end if;
+
+                     when On =>
+                        if Open_Section = Family then
+                           Open_Section := None;
+                           Boundary_Index := First;
+                        else
+                           --  Count an unmatched On without closing a section.
+                           Unpaired_Count := Unpaired_Count + 1;
+                        end if;
+                  end case;
+
+                  return;
+               end if;
+            end;
+         end loop;
+      end loop;
+   end Read_Marker_Line;
+
+   ---------------
+   -- As_String --
+   ---------------
+
+   function As_String (S : String) return String
+   is (S);
+
+   procedure Read_UTF8_Marker is new
+     Read_Marker_Line (Character, String, As_String);
+   procedure Read_Source_Marker is new
+     Read_Marker_Line
+       (Wide_Wide_Character,
+        Wide_Wide_String,
+        Ada.Characters.Conversions.To_Wide_Wide_String);
+
+   function Find_Boundaries
+     (Source         : String;
+      Initially_Open : Marker_Family;
+      Unpaired_Count : out Natural) return Section_Boundaries.Vector;
+   --  Positions are byte indices in Source. An initial Off boundary at the
+   --  start of a fragment represents a section opened before that fragment.
 
    function Restore_Off_On_Sections
      (Original_Source  : Ada.Strings.Unbounded.Unbounded_String;
       Formatted_Source : Ada.Strings.Unbounded.Unbounded_String;
-      Unpaired_Markers : out Unpaired_Diagnostic_Vector)
+      Initially_Open   : Marker_Family;
+      Unpaired_Count   : out Natural)
       return Ada.Strings.Unbounded.Unbounded_String;
-   --  Restores sections of the formatted source code that are delimitted by
-   --  the off/on markers by copying them from the original source code.
-   --
-   --  The current markers are:
-   --  '--!format off' and '--!format on'
-   --  '--!pp off' and '--!pp on'
-   --  '--  begin read only' and '--  end read only'
 
    function Contains_Off_On_Markers
      (Source : Langkit_Support.Text.Text_Type) return Boolean;
@@ -135,6 +225,60 @@ package body Gnatformat.Formatting is
             (Format_Options, Ada.Directories.Simple_Name (Unit.Get_Filename)),
           Configuration));
 
+   ---------------------
+   -- Find_Boundaries --
+   ---------------------
+
+   function Find_Boundaries
+     (Source         : String;
+      Initially_Open : Marker_Family;
+      Unpaired_Count : out Natural) return Section_Boundaries.Vector
+   is
+      Result         : Section_Boundaries.Vector;
+      Open_Section   : Marker_Family := Initially_Open;
+      Line_Start     : Positive := Source'First;
+      Line_End       : Natural;
+      Boundary_Index : Natural;
+      Previous       : Marker_Family;
+   begin
+      Unpaired_Count := 0;
+
+      if Initially_Open /= None then
+         --  The opening directive is before this fragment.
+         Result.Append (Section_Boundary'(Initially_Open, Off, Source'First));
+      end if;
+
+      while Line_Start <= Source'Last loop
+         Line_End := Line_Start;
+
+         --  Include the LF if present; the last line may have none.
+         while Line_End < Source'Last
+           and then Source (Line_End) /= Ada.Characters.Latin_1.LF
+         loop
+            Line_End := Line_End + 1;
+         end loop;
+
+         Previous := Open_Section;
+         Read_UTF8_Marker
+           (Source (Line_Start .. Line_End),
+            Open_Section,
+            Boundary_Index,
+            Unpaired_Count);
+
+         --  Record only markers that open or close a section.
+         if Boundary_Index /= 0 then
+            Result.Append
+              (if Open_Section = None
+               then Section_Boundary'(Previous, On, Boundary_Index)
+               else Section_Boundary'(Open_Section, Off, Boundary_Index));
+         end if;
+
+         Line_Start := Line_End + 1;
+      end loop;
+
+      return Result;
+   end Find_Boundaries;
+
    -----------------------------
    -- Restore_Off_On_Sections --
    -----------------------------
@@ -142,560 +286,80 @@ package body Gnatformat.Formatting is
    function Restore_Off_On_Sections
      (Original_Source  : Ada.Strings.Unbounded.Unbounded_String;
       Formatted_Source : Ada.Strings.Unbounded.Unbounded_String;
-      Unpaired_Markers : out Unpaired_Diagnostic_Vector)
+      Initially_Open   : Marker_Family;
+      Unpaired_Count   : out Natural)
       return Ada.Strings.Unbounded.Unbounded_String
    is
+      use Ada.Strings.Unbounded;
+      Original : constant Section_Boundaries.Vector :=
+        Find_Boundaries
+          (To_String (Original_Source), Initially_Open, Unpaired_Count);
+   begin
+      if Original.Is_Empty then
+         return Formatted_Source;
+      end if;
 
-      function Find_Markers_Information
-        (Source   : Ada.Strings.Unbounded.Unbounded_String;
-         Unpaired : out Unpaired_Diagnostic_Vector)
-         return Marker_Information_Vector;
-      --  Finds all markers in Source and computed their
-      --  Marker_Information_Record. Returns a Marker_Information_Vector with
-      --  all the found markers. The unpaired On markers will be added to the
-      --  Unpaired diagnostic vector.
-      --
-      --  This function assumes that On_Off_Section_Markers is composed by
-      --  ISO 8859-1 (Latin-1) characters.
-
-      function Restore_Off_On_Sections
-        (Original_Source          : Ada.Strings.Unbounded.Unbounded_String;
-         Original_Source_Markers  : Marker_Information_Vector;
-         Formatted_Source         : Ada.Strings.Unbounded.Unbounded_String;
-         Formatted_Source_Markers : Marker_Information_Vector)
-         return Ada.Strings.Unbounded.Unbounded_String;
-      --  Restores sections of the Formatted_Source code that are delimitted by
-      --  Formatted_Source_Markers, by copying them from Original_Source.
-      --  Original_Source_Markers are the markers equivalent to
-      --  Formatted_Source_Markers but in the Original_Source.
-      --
-      --  This function assumes that On_Off_Section_Markers is composed by
-      --  ISO 8859-1 (Latin-1) characters.
-
-      procedure Validate_Markers
-        (Markers_Information : Marker_Information_Vector);
-      --  Validates Markers_Information by checking that:
-      --  Groups of two markers are of the same kind, for example,
-      --  '--!format off' and '--!format on'.
-      --  The last marker is allowed to not be in a group of two, as long as it
-      --  is an off marker.
-      --
-      --  Throws Internal_Error_Off_On_Invalid_Marker or Off_On_Invalid_Marker
-      --  if Markers_Information is not in a good state.
-
-      procedure Validate_Markers
-        (Left : Marker_Information_Vector; Right : Marker_Information_Vector);
-      --  Validades Left and Right by checking that they match each other.
-      --  Two Marker_Information_Vector match if their zip result in a tuple of
-      --  equivalent markers.
-      --
-      --  Throws Internal_Error_Off_On_Invalid_Marker if Left and Right are
-      --  not equivalent.
-
-      ------------------------------
-      -- Find_Markers_Information --
-      ------------------------------
-
-      function Find_Markers_Information
-        (Source   : Ada.Strings.Unbounded.Unbounded_String;
-         Unpaired : out Unpaired_Diagnostic_Vector)
-         return Marker_Information_Vector
-      is
-         function Is_Whole_Line
-           (Marker_Start, Marker_End : Positive;
-            Line_Start_Index         : out Positive) return Boolean;
-         --  Checks if the marker delimited by Marker_Start and Marker_End is
-         --  in a whole line, i.e., if after skipping leading and trailing
-         --  spaces, the marker is preceded and succeded by LF or the CR LF
-         --  sequence.
-         --  If so, sets Line_Start_Index to where the line starts in Source.
-
-         -------------------
-         -- Is_Whole_Line --
-         -------------------
-
-         function Is_Whole_Line
-           (Marker_Start, Marker_End : Positive;
-            Line_Start_Index         : out Positive) return Boolean
-         is
-            Source_Length : constant Natural :=
-              Ada.Strings.Unbounded.Length (Source);
-
-            Next_Must_Be_LF : Boolean := False;
-
-         begin
-            Line_Start_Index := 1; -- Base case
-
-            --  Check that after skipping leading spaces, we find LF.
-
-            if Marker_Start /= 1 then
-               for J in reverse 1 .. Marker_Start - 1 loop
-                  if Ada.Strings.Unbounded.Element (Source, J)
-                    = Ada.Characters.Latin_1.Space
-                  then
-                     null;
-                  elsif Ada.Strings.Unbounded.Element (Source, J)
-                    = Ada.Characters.Latin_1.LF
-                  then
-                     Line_Start_Index := J + 1;
-                     exit;
-                  else
-                     return False;
-                  end if;
-               end loop;
-            end if;
-
-            --  Check that after skipping trailing spaces, we find LF or the
-            --  CR LF sequence.
-
-            if Marker_End /= Source_Length then
-               for J in Marker_End + 1 .. Source_Length loop
-                  if Ada.Strings.Unbounded.Element (Source, J) = ' ' then
-                     if Next_Must_Be_LF then
-                        return False;
-                     end if;
-
-                  elsif Ada.Strings.Unbounded.Element (Source, J)
-                    = Ada.Characters.Latin_1.LF
-                  then
-                     exit;
-
-                  elsif Ada.Strings.Unbounded.Element (Source, J)
-                    = Ada.Characters.Latin_1.CR
-                  then
-                     --  When the end of line is set to CRLF, the unparsing
-                     --  engine adds a CR after the comment, leading to the
-                     --  sequence CR CR LF.
-
-                     if Next_Must_Be_LF then
-                        return False;
-                     end if;
-
-                     Next_Must_Be_LF := True;
-
-                  else
-                     return False;
-                  end if;
-               end loop;
-            end if;
-
-            return True;
-         end Is_Whole_Line;
-
-         Markers_Information : Marker_Information_Vector := [];
-
+      declare
+         Ignored   : Natural;
+         Formatted : constant Section_Boundaries.Vector :=
+           Find_Boundaries
+             (To_String (Formatted_Source), Initially_Open, Ignored);
+         Result    : Unbounded_String;
+         Copy_From : Positive := 1;
       begin
-         Unpaired := [];
-
-         for On_Off_Section_Marker_Index in On_Off_Section_Markers'Range loop
-            declare
-               From : Natural := 1;
-               --  The index from where the string search starts
-
-               Current_Marker : Marker_Kind := Off;
-               --  The current marker we're looking. Starts with Off. Any On
-               --  markers that come before the first Off marker are simply
-               --  ignored.
-
-               Line_Start_Index : Positive;
-               --  Used to store the line start index of markers
-
-            begin
-               while From < Ada.Strings.Unbounded.Length (Source) loop
-                  From :=
-                    Ada.Strings.Unbounded.Index
-                      (Source,
-                       Ada.Strings.Unbounded.To_String
-                         (On_Off_Section_Markers (On_Off_Section_Marker_Index)
-                            (Current_Marker)),
-                       From);
-
-                  --  If the marker was not found, exit
-
-                  if From = 0 then
-                     exit;
-                  end if;
-
-                  --  Only consider the current marker if it's a whole line
-                  --  comment
-
-                  if Is_Whole_Line
-                       (From,
-                        From
-                        + Ada.Strings.Unbounded.Length
-                            (On_Off_Section_Markers
-                               (On_Off_Section_Marker_Index) (Current_Marker))
-                        - 1,
-                        Line_Start_Index)
-                  then
-                     Markers_Information.Append
-                       (Marker_Information_Record'
-                          (Index_On_String =>
-                             (case Current_Marker is
-                                when On  => From,
-                                when Off => Line_Start_Index),
-                           Marker_Index    => On_Off_Section_Marker_Index,
-                           Kind            => Current_Marker));
-
-                     --  Flip the marker we're looking for
-
-                     Current_Marker :=
-                       (case Current_Marker is
-                          when On  => Off,
-                          when Off => On);
-                  end if;
-
-                  --  Next search starts after the markers that was just found
-                  From :=
-                    @
-                    + Ada.Strings.Unbounded.Length
-                        (On_Off_Section_Markers (On_Off_Section_Marker_Index)
-                           (Current_Marker));
-               end loop;
-            end;
-
-            --  Compute the On marker placement to cover the unexpected
-            --  places where these can be found and add them to the
-            --  Markers_Information vector when looking into the original
-            --  sources in order to have them available before the
-            --  markers validation step.
-
-            declare
-               From_On : Natural := 1;
-               --  The index from where the string search starts for ON markers
-
-               Line_Start_Index_On : Positive;
-               --  Used to store the line start index of On markers
-
-            begin
-               while From_On < Ada.Strings.Unbounded.Length (Source) loop
-                  From_On :=
-                    Ada.Strings.Unbounded.Index
-                      (Source,
-                       Ada.Strings.Unbounded.To_String
-                         (On_Off_Section_Markers (On_Off_Section_Marker_Index)
-                            (On)),
-                       From_On);
-
-                  --  If the markers were not found, exit
-
-                  if From_On = 0 then
-                     exit;
-                  end if;
-
-                  --  Only consider the On marker if it's a whole line
-                  --  comment
-
-                  if Is_Whole_Line
-                       (From_On,
-                        From_On
-                        + Ada.Strings.Unbounded.Length
-                            (On_Off_Section_Markers
-                               (On_Off_Section_Marker_Index) (On))
-                        - 1,
-                        Line_Start_Index_On)
-                  then
-                     declare
-                        Marker_On : constant Marker_Information_Record :=
-                          Marker_Information_Record'
-                            (Index_On_String => From_On,
-                             Marker_Index    => On_Off_Section_Marker_Index,
-                             Kind            => On);
-                     begin
-                        if not Markers_Information.Contains (Marker_On) then
-                           --  If not already present in the marker information
-                           --  vector, should be ignored afterwards.
-                           --  Add to the Unpaired vector
-                           Unpaired.Append (Marker_On);
-                        end if;
-                     end;
-                  end if;
-
-                  --  Next search starts after the markers that was just found
-
-                  From_On :=
-                    @
-                    + Ada.Strings.Unbounded.Length
-                        (On_Off_Section_Markers (On_Off_Section_Marker_Index)
-                           (On));
-               end loop;
-            end;
-         end loop;
-
-         if Unpaired.Length /= 0 then
-            Unpaired_Info_Vector_Sorting.Sort (Unpaired);
-         end if;
-
-         Marker_Info_Vector_Sorting.Sort (Markers_Information);
-
-         return Markers_Information;
-      end Find_Markers_Information;
-
-      -----------------------------
-      -- Restore_Off_On_Sections --
-      -----------------------------
-
-      function Restore_Off_On_Sections
-        (Original_Source          : Ada.Strings.Unbounded.Unbounded_String;
-         Original_Source_Markers  : Marker_Information_Vector;
-         Formatted_Source         : Ada.Strings.Unbounded.Unbounded_String;
-         Formatted_Source_Markers : Marker_Information_Vector)
-         return Ada.Strings.Unbounded.Unbounded_String
-      is
-         Marker_Index  : Positive := 1;
-         Markers_Count : constant Positive :=
-           Positive (Original_Source_Markers.Length);
-
-         Result : Ada.Strings.Unbounded.Unbounded_String :=
-           Ada.Strings.Unbounded.Null_Unbounded_String;
-
-      begin
-         --  Copy the formatted section before the first Off marker
-
-         Ada.Strings.Unbounded.Append
-           (Result,
-            Ada.Strings.Unbounded.Slice
-              (Formatted_Source,
-               1,
-               Formatted_Source_Markers (Marker_Index).Index_On_String - 1));
-
-         while Marker_Index <= Markers_Count loop
-            if Marker_Index + 1 > Markers_Count then
-               --  This is the last marker, and if an Off marker
-
-               --  Restore until the end of the source
-
-               Ada.Strings.Unbounded.Append
-                 (Result,
-                  Ada.Strings.Unbounded.Slice
-                    (Original_Source,
-                     Original_Source_Markers (Marker_Index).Index_On_String,
-                     Ada.Strings.Unbounded.Length (Original_Source)));
-
-            else
-               --  This is not the last marker, so it's an off marker with a
-               --  corresponding on marker.
-
-               --  Restore the Off section up until, but not including, the On
-               --  marker.
-
-               Ada.Strings.Unbounded.Append
-                 (Result,
-                  Ada.Strings.Unbounded.Slice
-                    (Original_Source,
-                     Original_Source_Markers (Marker_Index).Index_On_String,
-                     Original_Source_Markers (Marker_Index + 1).Index_On_String
-                     - 1));
-
-               if Marker_Index + 2 > Markers_Count then
-                  --  'Marker_Index + 1' is the last marker and it is an On
-                  --  marker. Copy the rest of the formatted source, including
-                  --  the marker.
-
-                  Ada.Strings.Unbounded.Append
-                    (Result,
-                     Ada.Strings.Unbounded.Slice
-                       (Formatted_Source,
-                        Formatted_Source_Markers (Marker_Index + 1)
-                          .Index_On_String,
-                        Ada.Strings.Unbounded.Length (Formatted_Source)));
-
-               else
-                  --  There is at least one more Off marker. Copy from this On
-                  --  marker until, but not including, the next Off marker.
-
-                  Ada.Strings.Unbounded.Append
-                    (Result,
-                     Ada.Strings.Unbounded.Slice
-                       (Formatted_Source,
-                        Formatted_Source_Markers (Marker_Index + 1)
-                          .Index_On_String,
-                        Formatted_Source_Markers (Marker_Index + 2)
-                          .Index_On_String
-                        - 1));
-               end if;
-            end if;
-
-            Marker_Index := @ + 2;
-         end loop;
-
-         return Result;
-      end Restore_Off_On_Sections;
-
-      ----------------------
-      -- Validate_Markers --
-      ----------------------
-
-      procedure Validate_Markers
-        (Markers_Information : Marker_Information_Vector) is
-      begin
-         if Markers_Information.Is_Empty then
-            return;
-         end if;
-
-         declare
-            Marker_Index  : Positive := 1;
-            Markers_Count : constant Positive :=
-              Positive (Markers_Information.Length);
-
-         begin
-            --  The unpaired on markers has the Ignore field set to true. So,
-            --  just ignore and move on.
-
-            while Marker_Index <= Markers_Count loop
-
-               if Markers_Information.Constant_Reference (Marker_Index).Kind
-                 /= Off
-               then
-                  raise Internal_Error_Off_On_Invalid_Marker
-                    with
-                      "On / Off marker section mismatch, expected an off "
-                      & "marker, found """
-                      & Ada.Strings.Unbounded.To_String
-                          (On_Off_Section_Markers
-                             (Markers_Information.Constant_Reference
-                                (Marker_Index)
-                                .Marker_Index) (On))
-                      & """";
-               end if;
-
-               if Marker_Index + 1 > Markers_Count then
-                  exit;
-               end if;
-
-               if Markers_Information.Constant_Reference (Marker_Index + 1)
-                    .Kind
-                 /= On
-               then
-                  raise Off_On_Invalid_Marker
-                    with
-                      "On / Off marker section mismatch, expected """
-                      & Ada.Strings.Unbounded.To_String
-                          (On_Off_Section_Markers
-                             (Markers_Information.Constant_Reference
-                                (Marker_Index)
-                                .Marker_Index) (On))
-                      & """, found """
-                      & Ada.Strings.Unbounded.To_String
-                          (On_Off_Section_Markers
-                             (Markers_Information.Constant_Reference
-                                (Marker_Index + 1)
-                                .Marker_Index) (Off))
-                      & """";
-               end if;
-
-               if Markers_Information.Constant_Reference (Marker_Index)
-                    .Marker_Index
-                 /= Markers_Information.Constant_Reference (Marker_Index + 1)
-                      .Marker_Index
-               then
-                  raise Internal_Error_Off_On_Invalid_Marker
-                    with
-                      "Invalid On / Off section, marker """
-                      & Ada.Strings.Unbounded.To_String
-                          (On_Off_Section_Markers
-                             (Markers_Information.Constant_Reference
-                                (Marker_Index)
-                                .Marker_Index) (Off))
-                      & """, followed by """
-                      & Ada.Strings.Unbounded.To_String
-                          (On_Off_Section_Markers
-                             (Markers_Information.Constant_Reference
-                                (Marker_Index + 1)
-                                .Marker_Index) (On))
-                      & """";
-               end if;
-
-               Marker_Index := @ + 2;
-
-            end loop;
-         end;
-      end Validate_Markers;
-
-      ----------------------
-      -- Validate_Markers --
-      ----------------------
-
-      procedure Validate_Markers
-        (Left : Marker_Information_Vector; Right : Marker_Information_Vector)
-      is
-      begin
-         if Left.Length /= Right.Length then
+         if Original.Length /= Formatted.Length then
             raise Internal_Error_Off_On_Invalid_Marker
               with
                 "Original source does not contain the same amount of markers "
                 & "as the formatted source";
          end if;
 
-         if Left.Is_Empty then
-            return;
+         --  Match boundaries in source order; formatting can move them.
+         for I in Original.First_Index .. Original.Last_Index loop
+            if Original (I).Family /= Formatted (I).Family
+              or else Original (I).Kind /= Formatted (I).Kind
+            then
+               raise Internal_Error_Off_On_Invalid_Marker
+                 with
+                   "Original source does not contain the same markers "
+                   & "sequence as the formatted source";
+            end if;
+
+            --  At each boundary, switch which source supplies the next span.
+            case Original (I).Kind is
+               when Off =>
+                  Append
+                    (Result,
+                     Slice
+                       (Formatted_Source,
+                        Copy_From,
+                        Formatted (I).Position - 1));
+                  Copy_From := Original (I).Position;
+
+               when On =>
+                  Append
+                    (Result,
+                     Slice
+                       (Original_Source,
+                        Copy_From,
+                        Original (I).Position - 1));
+                  Copy_From := Formatted (I).Position;
+            end case;
+         end loop;
+
+         --  A final Off protects the rest of the original text.
+         if Original.Last_Element.Kind = Off then
+            Append
+              (Result,
+               Slice (Original_Source, Copy_From, Length (Original_Source)));
+         else
+            Append
+              (Result,
+               Slice (Formatted_Source, Copy_From, Length (Formatted_Source)));
          end if;
 
-         declare
-            Marker_Index  : Positive := 1;
-            Markers_Count : constant Positive := Positive (Left.Length);
-
-         begin
-            while Marker_Index <= Markers_Count loop
-               if Left.Constant_Reference (Marker_Index).Marker_Index
-                 /= Right.Constant_Reference (Marker_Index).Marker_Index
-               then
-                  raise Internal_Error_Off_On_Invalid_Marker
-                    with
-                      "Original source does not contain the same markers "
-                      & "sequence as the formatted source";
-               end if;
-
-               Marker_Index := @ + 1;
-            end loop;
-         end;
-      end Validate_Markers;
-
-      Original_Source_Markers  : Marker_Information_Vector;
-      Formatted_Source_Markers : Marker_Information_Vector;
-
-      Formatted_Source_Unpaired : Unpaired_Diagnostic_Vector;
-
-   begin
-      --  Start by finding the Off / On markers in the original source
-
-      Original_Source_Markers :=
-        Find_Markers_Information (Original_Source, Unpaired_Markers);
-
-      --  If no markers are found in the original source, then there's nothing
-      --  to restore. Return the formatted source.
-
-      if Original_Source_Markers.Length = 0 then
-         return Formatted_Source;
-      end if;
-
-      --  Validate the the markers found in the original source are in a good
-      --  state.
-
-      Validate_Markers (Original_Source_Markers);
-
-      --  Find the Off / On markers in the formatted source
-
-      Formatted_Source_Markers :=
-        Find_Markers_Information (Formatted_Source, Formatted_Source_Unpaired);
-
-      --  Validate the the markers found in the formatted source are in a good
-      --  state.
-
-      Validate_Markers (Formatted_Source_Markers);
-
-      --  Validate the markers found in the original and formatted sources
-      --  match each other.
-
-      Validate_Markers (Original_Source_Markers, Formatted_Source_Markers);
-
-      --  Finally restore the Off / On regions based on the markers
-
-      return Restore_Off_On_Sections
-               (Original_Source,
-                Original_Source_Markers,
-                Formatted_Source,
-                Formatted_Source_Markers);
+         return Result;
+      end;
    end Restore_Off_On_Sections;
 
    -----------------------------
@@ -707,11 +371,10 @@ package body Gnatformat.Formatting is
       Formatted_Source : Ada.Strings.Unbounded.Unbounded_String)
       return Ada.Strings.Unbounded.Unbounded_String
    is
-      Unpaired_Markers_Ignored : Unpaired_Diagnostic_Vector := [];
-
+      Ignored : Natural;
    begin
       return Restore_Off_On_Sections
-               (Original_Source, Formatted_Source, Unpaired_Markers_Ignored);
+               (Original_Source, Formatted_Source, None, Ignored);
    end Restore_Off_On_Sections;
 
    ------------
@@ -755,7 +418,7 @@ package body Gnatformat.Formatting is
          Formatted_Source : constant Ada.Strings.Unbounded.Unbounded_String :=
            Prettier_Ada.Documents.Format (Document, Format_Options);
 
-         Unpaired_Markers : Unpaired_Diagnostic_Vector := [];
+         Unpaired_Count : Natural := 0;
 
          --  Restoring the off/on sections needs the original source converted
          --  to UTF-8, which is expensive for large sources. Skip both the
@@ -769,14 +432,15 @@ package body Gnatformat.Formatting is
                 (Ada.Strings.Unbounded.To_Unbounded_String
                    (Langkit_Support.Text.To_UTF8 (Original_Text)),
                  Formatted_Source,
-                 Unpaired_Markers)
+                 None,
+                 Unpaired_Count)
             else Formatted_Source);
 
       begin
-         if Unpaired_Markers.Length /= 0 then
+         if Unpaired_Count /= 0 then
             Gnatformat_Trace.Trace
               ("WARNING: "
-               & Unpaired_Markers.Length'Image
+               & Unpaired_Count'Image
                & " unpaired ON markers found in "
                & Ada.Directories.Simple_Name (Unit.Filename));
          end if;
@@ -1705,36 +1369,105 @@ package body Gnatformat.Formatting is
       end if;
 
       declare
-         use Langkit_Support.Generic_API;
+         use Ada.Strings.Unbounded;
+         use Libadalang.Common;
+         use Langkit_Support.Text;
 
-         Document : constant Prettier_Ada.Documents.Document_Type :=
-           Unparsing.Unparse_To_Prettier
-             (Libadalang.Generic_API.To_Generic_Node (Enclosing_Node),
-              Configuration);
+         Edit_Range : Source_Location_Range := Enclosing_Node.Sloc_Range;
 
-         Diagnostics    : constant Diagnostics_Vectors.Vector :=
-           Diagnostics_Array_To_Vector (Unit.Diagnostics);
-         Text_Edit_Sloc : Langkit_Support.Slocs.Source_Location_Range :=
-           Enclosing_Node.Sloc_Range;
+         function Original_Edit_Text return Unbounded_String;
+         --  Include indentation only when the edit replaces it.
+
+         function Replacement_Text return Unbounded_String;
+
+         ------------------------
+         -- Original_Edit_Text --
+         ------------------------
+
+         function Original_Edit_Text return Unbounded_String is
+            First_Token : constant Token_Reference :=
+              Unit.Lookup_Token (Start_Sloc (Edit_Range));
+            Source      : constant Text_Type :=
+              Text (First_Token, Enclosing_Node.Token_End);
+            First       : Positive :=
+              Raw_Data (Enclosing_Node.Token_Start).Source_First;
+         begin
+            --  If the edit includes indentation, stop at the line break
+            --  even when the whitespace token spans both lines.
+            if Edit_Range.Start_Column = 1 then
+               while First > Source'First
+                 and then Source (First - 1) /= Chars.LF
+               loop
+                  First := First - 1;
+               end loop;
+            end if;
+
+            return +To_UTF8 (Source (First .. Source'Last));
+         end Original_Edit_Text;
+
+         -----------------
+         -- Format_Node --
+         -----------------
+
+         function Format_Node return Unbounded_String
+         is (Prettier_Ada.Documents.Format
+               (Langkit_Support.Generic_API.Unparsing.Unparse_To_Prettier
+                  (Libadalang.Generic_API.To_Generic_Node (Enclosing_Node),
+                   Configuration),
+                Prettier_Format_Options));
+
+         ----------------------
+         -- Replacement_Text --
+         ----------------------
+
+         function Replacement_Text return Unbounded_String is
+            Open_Section   : Marker_Family := None;
+            Boundary_Index : Natural;
+            Ignored_Count  : Natural := 0;
+         begin
+            --  Track the open section before the edit. Only lines between
+            --  the node's first and last tokens can contain a marker.
+            for Line in 1 .. Natural (Edit_Range.End_Line) - 1 loop
+               declare
+                  Previously_Open : constant Marker_Family := Open_Section;
+               begin
+                  Read_Source_Marker
+                    (Unit.Get_Line (Line),
+                     Open_Section,
+                     Boundary_Index,
+                     Ignored_Count);
+
+                  if Line > Natural (Edit_Range.Start_Line)
+                    and then Boundary_Index /= 0
+                  then
+                     --  At the first boundary inside the edit, Previously_Open
+                     --  is still the state at the start of the fragment.
+                     return Restore_Off_On_Sections
+                              (Original_Edit_Text,
+                               Format_Node,
+                               Previously_Open,
+                               Ignored_Count);
+                  end if;
+               end;
+            end loop;
+
+            --  With no boundary inside the edit, format all of it or none.
+            return
+              (if Open_Section = None
+               then Format_Node
+               else Original_Edit_Text);
+         end Replacement_Text;
       begin
-         if Offset_Set and then Enclosing_Node.Sloc_Range.Start_Column /= 1
-         then
-            --  Reset the formatted node start column position to be able to
-            --  get the right indented text edit (to trim the spaces added as
-            --  offset) when the formatted node is rewritten
-            Text_Edit_Sloc.Start_Column := 1;
+         if Offset_Set then
+            Edit_Range.Start_Column := 1;
          end if;
 
-         return Formatting_Edit_Type'
-                  (Unit           => Unit,
-                   Text_Edit      =>
-                     Text_Edit_Type'
-                       (Location => Text_Edit_Sloc,
-                        Text     =>
-                          Prettier_Ada.Documents.Format
-                            (Document, Prettier_Format_Options)),
-                   Formatted_Node => Enclosing_Node,
-                   Diagnostics    => Diagnostics);
+         return
+           (Unit           => Unit,
+            Text_Edit      =>
+              (Location => Edit_Range, Text => Replacement_Text),
+            Formatted_Node => Enclosing_Node,
+            Diagnostics    => Diagnostics_Array_To_Vector (Unit.Diagnostics));
       end;
    end Range_Format;
 

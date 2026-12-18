@@ -1,0 +1,17 @@
+demo.adb(<SubpBody ["To_Vec"] demo.adb:5:4-18:15>) - 5:1-18:15
+^
+   function To_Vec (Dir : Direction) return Vec2 is
+   begin
+      --!format off
+      return
+         (case Dir is
+            when A => (-1,  0),
+            when B =>    (-1,  1),
+            when C => ( 0, -1),
+            when D => ( 1, -1)
+         );
+      --!format on
+      A.Print;
+      C_Print;
+   end To_Vec;$
+
